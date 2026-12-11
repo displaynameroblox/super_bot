@@ -2,6 +2,7 @@ import ipaddress
 import json
 import math
 import os
+import re
 import ssl
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -732,3 +733,44 @@ def _provider_chat(
             f"{name} returned no visible reply{finish_note}{reasoning_note}."
         )
     return content.strip()
+
+
+async def openrouter_tool_message(messages: list[dict], tools: list[dict]) -> dict:
+    """Send one bounded function-calling turn through a specifically free model."""
+    base_url, key, model, timeout_seconds = _openrouter_configuration()
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+:free", model):
+        raise PhoneModelError("OpenRouter tool turns require an explicit :free model ID.")
+    payload = {
+        "model": model,
+        "messages": messages,
+        "tools": tools,
+        "tool_choice": "auto",
+        "provider": {"require_parameters": True},
+        "max_tokens": 512,
+        "stream": False,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=min(timeout_seconds, 20), trust_env=False) as client:
+            async with client.stream("POST", f"{base_url}/chat/completions",
+                                     headers={"Authorization": f"Bearer {key}"}, json=payload) as response:
+                body = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=4096):
+                    body.extend(chunk)
+                    if len(body) > 65536:
+                        raise PhoneModelError("OpenRouter tool response exceeded its size limit.")
+                try:
+                    data = json.loads(body)
+                except ValueError:
+                    data = None
+                error = data.get("error") if isinstance(data, dict) else None
+                if not response.is_success or isinstance(error, dict):
+                    raise _openrouter_error(response, error)
+                try:
+                    message = data["choices"][0]["message"]
+                except (TypeError, KeyError, IndexError):
+                    raise PhoneModelError("OpenRouter returned an invalid tool response.") from None
+                if not isinstance(message, dict):
+                    raise PhoneModelError("OpenRouter returned an invalid tool response.")
+                return message
+    except httpx.HTTPError:
+        raise PhoneModelError("Could not complete the OpenRouter tool request.") from None

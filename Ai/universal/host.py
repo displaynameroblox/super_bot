@@ -14,7 +14,7 @@ from .store import Store
 
 TERMINAL = {"completed", "failed", "cancelled"}
 OPERATIONS = {
-    "context", "reconnect", "revoke_session", "revoke_principal", "register_environment", "environments",
+    "context", "tool_permissions", "reconnect", "revoke_session", "revoke_principal", "register_environment", "environments",
     "register_agent", "agents", "agent", "set_agent_state", "agent_session", "submit_action",
     "action", "cancel_action", "poll_actions", "update_action", "observe", "events", "message",
     "put_knowledge", "knowledge", "set_knowledge_sources", "audit", "create_task", "finish_task", "tasks", "models",
@@ -514,6 +514,10 @@ class Host:
         events = [e for e in events if not e["environment_id"] or (
             e["environment_id"] in agent["environments"] and ctx.principal.allows("environments", e["environment_id"]))]
         return c.EventPage(events=events, next_cursor=cursor).model_dump()
+
+    def _tool_permissions(self, ctx, agent_id, names):
+        self._agent(ctx, agent_id)
+        return [name for name in names if ctx.principal.allows("permissions", f"tool.{name}")]
 
     def _context(self, ctx, agent_id):
         self._agent(ctx, agent_id)
