@@ -146,7 +146,7 @@ def create_app(host: Host, runtime=None) -> FastAPI:
 
     @app.get(prefix + "/models", response_model=c.ModelRoutes)
     def models(credential=Depends(token)):
-        return host.invoke(credential, "models", registered=tuple(runtime.models))
+        return host.invoke(credential, "models", registered=tuple(runtime.models) + tuple(runtime.tool_routes))
 
     movement_path = prefix + "/environments/{environment_id}/agents/{agent_id}/movement-gate"
 
@@ -322,6 +322,7 @@ def main():
         if os.getenv("SUPER_BOT_MANAGED") != "1":
             load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
         runtime.register_model("existing", ExistingProvider())
+    runtime.enable_configured_tool_model()
     print(f"SBP v0.1 HTTPS on {args.host}:{args.port}; certificate SHA-256: {material.fingerprint}")
     try:
         uvicorn.run(create_app(host, runtime), host=args.host, port=args.port,

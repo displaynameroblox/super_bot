@@ -78,6 +78,7 @@ def attach(gateway, config: Path, data_dir: Path):
             runtime.register_model("existing", ExistingProvider())
             if scope:
                 runtime.register_model("miso", ExistingProvider())
+        runtime.enable_configured_tool_model()
         # This is opt-in; existing encrypted chat endpoints and their gateway
         # remain unchanged. SBP has its own bearer credentials and TLS boundary.
         sbp_app = create_app(host, runtime)
