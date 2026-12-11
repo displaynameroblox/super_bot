@@ -154,6 +154,14 @@ class SecureConnectionTests(unittest.TestCase):
             session_hosts={},
             session_passwords={},
             session_locks={},
+            session_activity={},
+            session_owners={},
+            session_account_tokens={},
+            session_token_expiry={},
+            pending_session_ids=set(),
+            account_service=None,
+            profiles=None,
+            store=None,
         )
         patcher.start()
         self.addCleanup(patcher.stop)

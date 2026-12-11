@@ -2,6 +2,7 @@ import datetime
 import os
 import stat
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -40,6 +41,39 @@ class SelfSignedCertificateTests(unittest.TestCase):
             tls.certificate_fingerprint(certificate.public_bytes(serialization.Encoding.DER)),
             material.fingerprint,
         )
+
+    def test_certificate_generation_continues_when_hostname_dns_stalls(self) -> None:
+        release_lookup = threading.Event()
+        lookup_finished = threading.Event()
+
+        def slow_lookup(*args):
+            try:
+                if not release_lookup.wait(timeout=5):
+                    raise AssertionError("certificate generation waited for DNS")
+                return []
+            finally:
+                lookup_finished.set()
+
+        with (
+            patch.object(tls, "_host_lookup_lock", threading.Lock()),
+            patch.object(tls, "_HOST_LOOKUP_TIMEOUT", 0.01),
+            patch.object(tls.socket, "gethostname", return_value="offline-box"),
+            patch.object(tls.socket, "getaddrinfo", side_effect=slow_lookup),
+            patch.object(tls, "_outbound_addresses", return_value={"192.0.2.10"}),
+        ):
+            try:
+                material = tls.prepare_server_tls(directory=self.directory)
+                self.assertFalse(lookup_finished.is_set())
+            finally:
+                release_lookup.set()
+                self.assertTrue(lookup_finished.wait(timeout=2))
+
+        names = self.certificate(material).extensions.get_extension_for_class(
+            x509.SubjectAlternativeName
+        ).value
+        self.assertIn("offline-box.local", names.get_values_for_type(x509.DNSName))
+        addresses = {str(address) for address in names.get_values_for_type(x509.IPAddress)}
+        self.assertTrue({"127.0.0.1", "::1", "192.0.2.10"} <= addresses)
 
     def test_the_certificate_is_a_plain_server_certificate_not_a_ca(self) -> None:
         certificate = self.certificate(tls.prepare_server_tls(directory=self.directory))
