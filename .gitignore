@@ -4,8 +4,12 @@
 # Roblox Studio lock files
 /*.rbxlx.lock
 /*.rbxl.lock
-#.env files
-/*.env
+# Local environment files, with tracked templates allowed
+*.env
+.env.*
+*.env.*
+!.env.example
+!*.env.example
 #idk???
 /*.vscode 
 
@@ -19,8 +23,13 @@ sourcemap.json
 
 # Python / macOS artifacts
 __pycache__/
-*.pyc
+*.py[cod]
 .DS_Store
+._*
+.AppleDouble/
+__MACOSX/
+.venv/
+.venv-*/
 *.bak
 .pytest_cache/
 .ruff_cache/
@@ -30,6 +39,12 @@ tls-private-key.pem
 tls-certificate.pem
 e2ee-identity.pem
 known_servers.json
+*-private.pem
+*-private-key.pem
+release-signing.pem
+*.key
+*.p12
+*.pfx
 
 # Packaging
 build/

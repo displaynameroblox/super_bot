@@ -8,6 +8,7 @@ import ipaddress
 import os
 import socket
 import ssl
+import threading
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,8 @@ CERTIFICATE_FILENAME = "tls-certificate.pem"
 PRIVATE_KEY_FILENAME = "tls-private-key.pem"
 CERTIFICATE_VALIDITY_DAYS = 3650
 RENEW_WITHIN_DAYS = 30
+_HOST_LOOKUP_TIMEOUT = 0.5
+_host_lookup_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -240,11 +243,7 @@ def _alternative_names() -> list[x509.GeneralName]:
         host_names.append(host_name)
         if "." not in host_name:
             host_names.append(f"{host_name}.local")
-        try:
-            for result in socket.getaddrinfo(host_name, None):
-                addresses.add(str(result[4][0]).partition("%")[0])
-        except OSError:
-            pass
+        addresses.update(_hostname_addresses(host_name))
     addresses.update(_outbound_addresses())
 
     names: list[x509.GeneralName] = []
@@ -259,6 +258,32 @@ def _alternative_names() -> list[x509.GeneralName]:
         except ValueError:
             continue
     return names
+
+
+def _hostname_addresses(host_name: str) -> set[str]:
+    # System DNS can block for tens of seconds on offline hosts and CI runners.
+    # Let at most one lookup remain in flight after certificate generation continues.
+    if not _host_lookup_lock.acquire(blocking=False):
+        return set()
+    addresses: set[str] = set()
+
+    def resolve() -> None:
+        try:
+            for result in socket.getaddrinfo(host_name, None):
+                addresses.add(str(result[4][0]).partition("%")[0])
+        except OSError:
+            pass
+        finally:
+            _host_lookup_lock.release()
+
+    worker = threading.Thread(target=resolve, daemon=True)
+    try:
+        worker.start()
+    except RuntimeError:
+        _host_lookup_lock.release()
+        return set()
+    worker.join(timeout=_HOST_LOOKUP_TIMEOUT)
+    return set() if worker.is_alive() else addresses
 
 
 def _outbound_addresses() -> set[str]:

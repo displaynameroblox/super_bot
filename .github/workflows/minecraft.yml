@@ -1,10 +1,10 @@
 name: Minecraft SDK
 on:
   push:
-    paths: ['sdks/minecraft/**', 'Ai/universal/**', '.github/workflows/minecraft.yml']
+    paths: ['sdks/minecraft/**', 'Ai/universal/**', 'Ai/tls.py', 'Ai/requirements.txt', 'pyproject.toml', '.github/ci-constraints.txt', '.github/workflows/minecraft.yml']
     tags: ['minecraft-v*']
   pull_request:
-    paths: ['sdks/minecraft/**', 'Ai/universal/**', '.github/workflows/minecraft.yml']
+    paths: ['sdks/minecraft/**', 'Ai/universal/**', 'Ai/tls.py', 'Ai/requirements.txt', 'pyproject.toml', '.github/ci-constraints.txt', '.github/workflows/minecraft.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -e . pytest
+      - run: python -m pip install -c .github/ci-constraints.txt -e . pytest
       - run: ./gradlew build --no-daemon
         working-directory: sdks/minecraft
       - run: python sdks/minecraft/tools/check_contract.py
