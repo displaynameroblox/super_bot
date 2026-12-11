@@ -61,7 +61,7 @@ def test_multi_step_tool_run_recovers_and_persists_progress(setup):
     )
     runtime.register_tool_model("tools", provider, permissions=frozenset({"read_knowledge", "read_events"}))
     headers = {"Authorization": f"Bearer {token}"}
-    with TestClient(create_app(host, runtime)) as client:
+    with TestClient(create_app(host, runtime), base_url="https://localhost") as client:
         prefix = "/sbp/v0.1"
         assert client.get(f"{prefix}/models", headers=headers).json() == {"routes": ["tools"]}
         response = client.post(f"{prefix}/agents/worker/tasks", headers=headers,

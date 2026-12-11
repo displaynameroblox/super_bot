@@ -11,6 +11,8 @@ SBP task requests still use `POST /sbp/v0.1/agents/{agent_id}/tasks`. Existing m
 | Coding tools | Existing approved-command flow and external CLI execution use a selected working directory, filtered environment, and existing patch review. | A working directory and filtered environment are insufficient for OS confinement. External coding CLIs remain outside the native tool loop and retain their existing privileges. |
 | Providers | Existing text routes still run as before. OpenRouter has an opt-in async tools route. Alternative test or local providers can implement `ToolProvider` and register with the same Runtime. | Live OpenRouter service behavior and native tool calling on local models are unverified in this change. |
 
+The Python wheel includes `Ai.universal`. The separate signed server-bundle builder currently allowlists top-level `Ai/*.py` files and omits the universal package. Use the source checkout or Python package for SBP in this phase.
+
 ## Enable OpenRouter tools
 
 Set `SUPER_BOT_SBP_OPENROUTER_TOOLS=1` in the host process environment. Supply an existing `OPENROUTER_API_KEY` and an explicit tool-capable `OPENROUTER_MODEL_NAME` such as `openai/gpt-oss-120b:free`. Routes reject paid model identifiers and send a single model ID without paid fallbacks. The provider can receive the task goal and the SBP records returned by tools, so use a local provider when the context must stay on the device.
