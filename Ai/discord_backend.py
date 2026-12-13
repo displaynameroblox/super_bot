@@ -12,15 +12,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from Ai import miso_memory, phone_model
+from Ai.miso_persona import DEFAULT_PERSONA
 from Ai.environment_context import chat_environment
 from Ai.developer_debug import dispatch, trace_turn
 from Ai.platform_routing import destination, live_availability
 from Ai.protocol import MAX_STYLE_LENGTH, normalize_skills
 
-DEFAULT_PERSONA = (
-    "You are Miso, a cuddly calico catboy and friendly chat companion. "
-    "Be affectionate, playful and gentle. Use occasional cat expressions naturally."
-)
 OUTPUT_TOKENS = 512
 HISTORY_ROWS = 16
 MAX_INPUT_BYTES = 1800

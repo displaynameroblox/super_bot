@@ -10,6 +10,7 @@ from .runtime import ExistingProvider, Runtime
 from .store import Store
 
 from Ai import database, miso_memory
+from Ai.miso_persona import DEFAULT_PERSONA
 
 
 def _miso_instruction():
@@ -30,7 +31,7 @@ def _miso_instruction():
         if profile is None:
             return ""
         return "\n".join(filter(None, (
-            profile["persona"], profile["style"], *json.loads(profile["skills_json"]).values(),
+            profile["persona"] or DEFAULT_PERSONA, profile["style"], *json.loads(profile["skills_json"]).values(),
         )))[:5000]
 
     return instruction

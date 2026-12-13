@@ -75,7 +75,9 @@ _COMMON_TERMS = frozenset(
 
 
 def _is_update(row):
-    return row["source"] == "device-note" or bool(_UPDATE.match(row["prompt"]))
+    return row["source"] == "device-note" or (
+        row["source"] != "project-note" and bool(_UPDATE.match(row["prompt"]))
+    )
 
 
 def _terms(text):
@@ -234,7 +236,7 @@ class MemoryStore:
     def _search(conn, profile_id, query):
         terms = set(list(_terms(query))[:12])
         recent = conn.execute(
-            "SELECT * FROM miso_turns WHERE profile_id=? AND trim(prompt) <> '' ORDER BY id DESC LIMIT 4",
+            "SELECT * FROM miso_turns WHERE profile_id=? AND source <> 'project-note' AND trim(prompt) <> '' ORDER BY id DESC LIMIT 4",
             (profile_id,),
         ).fetchall()
 
@@ -253,7 +255,8 @@ class MemoryStore:
                 f"SELECT * FROM miso_turns WHERE profile_id=? AND ({matches})",
                 (profile_id, *terms),
             )
-            for row in nlargest(4, relevant, key=rank):
+            for row in nlargest(4, (row for row in relevant
+                                    if row["source"] != "project-note" or rank(row)[2]), key=rank):
                 candidates[row["id"]] = row
         selected = nlargest(4, candidates.values(), key=rank)
         return [dict(row, score=rank(row)[2], explicit_update=_is_update(row)) for row in selected]

@@ -19,6 +19,7 @@ pdf = ["pypdf>=5,<7"]
 Homepage = "https://github.com/displaynameroblox/super_bot"
 
 [project.scripts]
+super-bot-memory = "Ai.portable_memory:main"
 super-bot-discord = "Ai.discord_app:main"
 super-bot-server = "Ai.server:start_server"
 super-bot = "Ai.chat_app:main"

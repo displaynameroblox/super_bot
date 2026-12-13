@@ -339,3 +339,30 @@ def test_corrections_reach_both_inference_inputs_over_older_turns(platform, monk
     with memory.db.read_connection() as conn:
         assert conn.execute("SELECT count(*) FROM miso_turns WHERE reply LIKE '%charcoal grey%'").fetchone()[0] == 1
         assert conn.execute("SELECT count(*) FROM miso_turns WHERE prompt LIKE '%forest green%'").fetchone()[0] == 1
+
+
+def test_project_note_is_recalled_only_for_relevant_linked_context(platform, monkeypatch):
+    from types import SimpleNamespace
+
+    local, memory, bot, prompts, _ = platform
+    login = register(local, "owner")
+    other = register(local, "other")
+    note = "ICARUS has 8 GB unified memory."
+    monkeypatch.setattr(miso_admin.getpass, "getpass", lambda _: note)
+    miso_admin.manage_project_notes(memory, login, SimpleNamespace(action="add-project-note"))
+
+    assert note in memory.account_prompt(login, "What RAM does ICARUS have?")
+    assert note not in memory.account_prompt(login, "How do I cook rice?")
+    assert note not in memory.account_prompt(other, "ICARUS")
+    link(local, bot, login)
+    bot.reply(OWNER_DM, "owner-project", "Tell me about ICARUS")
+    assert note in prompts[-1]
+
+    with memory.db.read_connection() as conn:
+        note_id = conn.execute("SELECT external_id FROM miso_turns WHERE source='project-note'").fetchone()[0]
+    with pytest.raises(ValueError):
+        miso_admin.manage_project_notes(memory, other, SimpleNamespace(
+            action="delete-project-note", note_id=note_id,
+        ))
+    miso_admin.manage_project_notes(memory, login, SimpleNamespace(action="delete-project-note", note_id=note_id))
+    assert note not in memory.account_prompt(login, "ICARUS")

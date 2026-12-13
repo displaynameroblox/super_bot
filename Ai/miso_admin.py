@@ -5,8 +5,10 @@ import argparse
 import getpass
 import json
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
+from uuid import uuid4
 
 from Ai import accounts, backup, database, miso_roblox
 from Ai.miso_memory import DEVICE_SCHEMA, SCHEMA, AccessDenied, DeviceMemory, MemoryStore
@@ -122,6 +124,42 @@ def import_discord(memory, token, path):
         return total, inserted
 
 
+def manage_project_notes(memory, token, args):
+    """Manage manually authored notes inside the authenticated Miso profile."""
+    note = ""
+    if args.action in {"add-project-note", "edit-project-note"}:
+        note = getpass.getpass("Project context to share with your linked Miso clients: ").strip()
+        if not 1 <= len(note) <= 600:
+            raise ValueError("Enter a note between 1 and 600 characters.")
+    with memory.db.connection() as conn:
+        profile = memory._account_profile(conn, token, create=args.action == "add-project-note")
+        if profile is None:
+            raise ValueError("No Miso profile exists for this account.")
+        profile_id = profile["id"]
+        if args.action == "list-project-notes":
+            for row in conn.execute("""
+                SELECT external_id, prompt FROM miso_turns
+                WHERE profile_id=? AND source='project-note' ORDER BY id
+            """, (profile_id,)):
+                print(json.dumps(dict(row), ensure_ascii=True))
+        elif args.action == "add-project-note":
+            note_id = uuid4().hex
+            MemoryStore._insert(conn, profile_id, "project-note", note_id, "projects", note, "", time.time())
+            print(note_id)
+        else:
+            key = (profile_id, args.note_id)
+            if args.action == "edit-project-note":
+                result = conn.execute("""
+                    UPDATE miso_turns SET prompt=?, created_at=? WHERE profile_id=? AND external_id=? AND source='project-note'
+                """, (note, time.time(), *key))
+            else:
+                result = conn.execute("""
+                    DELETE FROM miso_turns WHERE profile_id=? AND external_id=? AND source='project-note'
+                """, key)
+            if not result.rowcount:
+                raise ValueError("Project note was not found.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, required=True, help="Existing TUI client.db")
@@ -153,6 +191,12 @@ def main():
     roblox_revoke.add_argument("username")
     roblox_revoke.add_argument("grant_id")
     commands.add_parser("share-roblox-note").add_argument("username")
+    commands.add_parser("add-project-note").add_argument("username")
+    commands.add_parser("list-project-notes").add_argument("username")
+    for action in ("edit-project-note", "delete-project-note"):
+        note_command = commands.add_parser(action)
+        note_command.add_argument("username")
+        note_command.add_argument("note_id")
     args = parser.parse_args()
     try:
         db = enable(args.db)
@@ -167,6 +211,9 @@ def main():
         _, token = account_service.login(args.username, getpass.getpass("Local account password: "))
         try:
             memory = DeviceMemory(db)
+            if args.action.endswith(("project-note", "project-notes")):
+                manage_project_notes(memory, token, args)
+                return 0
             if args.action == "import-tui":
                 total, inserted = import_tui(memory, token, args.session_ids, adopt_unowned=args.adopt_unowned)
             elif args.action == "import-discord":
