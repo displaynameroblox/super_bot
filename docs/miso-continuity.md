@@ -1,6 +1,6 @@
 # Miso Continuity
 
-See [Alpha 3 Phase 2](miso-alpha3-phase2.md) for the personal OAuth prototype, candidate extraction and security updates. The open-source release decision remains pending.
+See [Alpha 3 Phase 2](miso-alpha3-phase2.md) for the personal OAuth prototype, candidate extraction and security updates. The public OAuth release remains pending.
 
 ## Audit and implementation plan
 
@@ -19,7 +19,7 @@ See [Alpha 3 Phase 2](miso-alpha3-phase2.md) for the personal OAuth prototype, c
 
 ### Eligibility and release status
 
-The audited public repository tree has no project license, and its package metadata declares none. Public source alone does not establish the requested open-source release eligibility. [OpenAI also documents locally run personal projects](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt), which is a possible route for a personal ICARUS build. This PR leaves OAuth unimplemented pending the requested open-source eligibility verification. There was no account registration, authentication or inference. The [Terms of Use](https://openai.com/policies/row-terms-of-use/) also require parent or guardian permission for users under 18 and prohibit sharing credentials or bypassing usage limits.
+Super-Bot project code is licensed under [Apache 2.0](../LICENSE). The Phase 2 implementation targets the documented local personal-project flow. Live account registration, authentication and inference still require verification. The [Terms of Use](https://openai.com/policies/row-terms-of-use/) require parent or guardian permission for users under 18 and prohibit sharing credentials or bypassing usage limits.
 
 For a future personal client, show the selected account and plan permission, discover models via `GET https://api.openai.com/v1/models`, and honor the account's usage limits and any 429 responses. See the [token reference](https://developers.openai.com/siwc/token-sharing-open-source/token-reference) for lifetimes. Keep it outside the shared provider registry and use macOS Keychain for tokens, isolated by issued registration and verified subject. [The session contract](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) documents one-hour access tokens and rotating 30-day refresh tokens, with serialized refresh near expiry, replacing rotating credentials together, and revoking the refresh token at the issuer's advertised endpoint before clearing it on logout. If revocation cannot be confirmed, clear the local session and surface the ChatGPT Settings disconnect option. Review the privacy notice and app consent flow before release.
 

@@ -588,3 +588,7 @@ Things to know:
 Run `python -m pytest Ai -q` from a development checkout with pytest installed.
 Startup tests are opt-in with `SUPER_BOT_RUN_TESTS=1`; ordinary client starts do
 not run the suite.
+
+## License
+
+Super-Bot project code is licensed under the [Apache License 2.0](LICENSE). Third-party components retain their respective licenses.
