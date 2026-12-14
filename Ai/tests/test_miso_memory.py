@@ -440,3 +440,12 @@ def test_reviewed_note_and_archive_isolation_across_clients(platform, monkeypatc
         assert client.post(endpoint, headers=headers, json={**request_body, "player_id": str(uuid4())}).status_code == 403
         assert client.post(endpoint, headers=headers, json=request_body).status_code == 200
         assert note in prompts[-1] and canary not in prompts[-1]
+
+        assert client.post(prefix + "/agents", headers=headers, json={
+            "id": "miso", "name": "Generic SDK agent", "environments": [environment],
+        }).status_code == 200
+        generic = client.post(prefix + "/agents/miso/tasks", headers=headers, json={
+            "goal": "Describe ICARUS", "model": "existing",
+        })
+        assert generic.status_code == 200
+        assert PERSONA not in prompts[-1] and note not in prompts[-1] and canary not in prompts[-1]

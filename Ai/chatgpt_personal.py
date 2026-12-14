@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import sys
 import time
@@ -26,13 +27,18 @@ SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use
 PLAN_SCOPES = {"resource.invoke", "chatgpt.tokens.use.direct"}
 KEYCHAIN_SERVICE = "Super-Bot Personal ChatGPT"
 KEYCHAIN_ACCOUNT = "local-owner"
+TERMINAL_REFRESH_ERRORS = {
+    "invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
+    "refresh_token_invalidated", "refresh_token_reused",
+}
+USAGE_ERROR = "ChatGPT usage or rate limit reached. See https://chatgpt.com/settings/usage and retry later."
 
 
 class SignInError(Exception):
     pass
 
 
-def authorization_url(record, redirect, state, nonce, verifier):
+def authorization_url(record, redirect, state, nonce, verifier, *, consent=False):
     issued = record.get("client_id")
     params = {
         "client_id": issued or "dynamic_agent_client",
@@ -44,10 +50,12 @@ def authorization_url(record, redirect, state, nonce, verifier):
     }
     if not issued:
         params["agent_name_hint"] = "Super-Bot"
+    if consent:
+        params["prompt"] = "consent"
     return ISSUER + "/api/accounts/authorize?" + urlencode(params)
 
 
-def authorize_in_browser(record, nonce, verifier):
+def authorize_in_browser(record, nonce, verifier, *, consent=False):
     state = secrets.token_urlsafe(32)
 
     class Callback(BaseHTTPRequestHandler):
@@ -75,7 +83,7 @@ def authorize_in_browser(record, nonce, verifier):
         server.result = None
         server.timeout = 0.5
         redirect = f"http://127.0.0.1:{server.server_port}/auth/callback"
-        if not webbrowser.open(authorization_url(record, redirect, state, nonce, verifier)):
+        if not webbrowser.open(authorization_url(record, redirect, state, nonce, verifier, consent=consent)):
             raise SignInError("Could not open your browser.")
         deadline = time.monotonic() + 180
         while server.result is None and time.monotonic() < deadline:
@@ -127,6 +135,14 @@ def verified_identity(client, token, client_id, nonce):
         raise SignInError("OpenAI identity verification failed.") from exc
 
 
+def error_code(response):
+    try:
+        error = response.json().get("error")
+        return error.get("code") if isinstance(error, dict) else error
+    except (httpx.ResponseNotRead, ValueError, AttributeError):
+        return None
+
+
 def checked_tokens(payload, previous_scope=""):
     scope = payload.get("scope", previous_scope)
     if not isinstance(scope, str) or not PLAN_SCOPES.issubset(scope.split()):
@@ -151,13 +167,13 @@ class PersonalSession:
         self.vault.set_password(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, json.dumps(record))
         self.record = record
 
-    def login(self):
+    def login(self, *, consent=False):
         if self.record.get("refresh_token"):
             raise SignInError("Already connected. Sign out before starting a new login.")
         if "host_id" not in self.record:
             self.save({"host_id": f"urn:uuid:{uuid4()}"})
         nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
-        redirect, code, client_id = authorize_in_browser(self.record, nonce, verifier)
+        redirect, code, client_id = authorize_in_browser(self.record, nonce, verifier, consent=consent)
         if not self.record.get("client_id"):
             self.save({**self.record, "client_id": client_id})
         response = self.client.post(TOKEN_URL, data={"grant_type": "authorization_code",
@@ -168,7 +184,12 @@ class PersonalSession:
         claims = verified_identity(self.client, payload.get("id_token"), client_id, nonce)
         if self.record.get("subject", claims["sub"]) != claims["sub"]:
             raise SignInError("Sign in as the ChatGPT account originally connected to this client.")
-        self.save({**self.record, "subject": claims["sub"], **checked_tokens(payload)})
+        profile = {**self.record, "subject": claims["sub"]}
+        scopes = payload.get("scope")
+        if not isinstance(scopes, str) or not PLAN_SCOPES.issubset(scopes.split()):
+            self.save(profile)
+            raise SignInError("Identity verified. Plan sharing is disabled. Use login --consent to request it.")
+        self.save({**profile, **checked_tokens(payload)})
 
     def clear_session(self):
         fields = {"access_token", "refresh_token", "scope", "expires_at"}
@@ -207,12 +228,7 @@ class PersonalSession:
                 "client_id": self.record["client_id"], "refresh_token": self.record["refresh_token"],
                 "resource": RESOURCE})
             if response.status_code in {400, 401, 403}:
-                try:
-                    error = response.json().get("error")
-                    code = error.get("code") if isinstance(error, dict) else error
-                except ValueError:
-                    code = None
-                if code in {"invalid_grant", "invalid_token", "invalid_client"}:
+                if error_code(response) in TERMINAL_REFRESH_ERRORS:
                     self.clear_session()
                     raise SignInError("The ChatGPT session ended. Sign in again.")
             response.raise_for_status()
@@ -220,9 +236,13 @@ class PersonalSession:
         return {"Authorization": f"Bearer {self.record['access_token']}"}
 
     def check_inference_response(self, response):
-        if response.status_code == 401:
+        if not response.is_error:
+            response.raise_for_status()
+            return
+        response.read()
+        if response.status_code == 401 and error_code(response) == "invalid_token":
             self.clear_session()
-            raise SignInError("OpenAI rejected the session. Continue with ChatGPT to reconnect.")
+            raise SignInError("The ChatGPT session ended. Sign in again.")
         response.raise_for_status()
 
     def models(self):
@@ -258,8 +278,8 @@ class PersonalSession:
                 elif kind in {"error", "response.failed", "response.incomplete"}:
                     error = event.get("error") or (event.get("response") or {}).get("error") or {}
                     if error.get("code") in {"rate_limit_exceeded", "usage_limit_reached",
-                                            "subscription_sharing_usage_limit_reached", "usage_limit_exceeded"}:
-                        raise SignInError("ChatGPT plan limit reached. See ChatGPT Settings → Usage.")
+                                            "subscription_sharing_usage_limit_exceeded", "usage_limit_exceeded"}:
+                        raise SignInError(USAGE_ERROR)
                     break
         raise SignInError("OpenAI did not return a completed text response.")
 
@@ -267,7 +287,7 @@ class PersonalSession:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("login", help="Continue with ChatGPT")
+    commands.add_parser("login", help="Continue with ChatGPT").add_argument("--consent", action="store_true")
     commands.add_parser("logout")
     commands.add_parser("models")
     commands.add_parser("chat").add_argument("model")
@@ -294,7 +314,7 @@ def main():
                       "OpenAI receives these prompts. Account tokens are retained in your Mac Keychain.")
                 if input("Continue with ChatGPT? [y/N] ").strip().lower() != "y":
                     return
-                session.login()
+                session.login(consent=args.consent)
                 print("Connected. ChatGPT plan permission is enabled.")
             elif args.command == "logout":
                 if session.logout():
@@ -314,8 +334,13 @@ def main():
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status == 429:
-            parser.exit(1, "ChatGPT usage or rate limit reached. Check ChatGPT Settings → Usage and retry later.\n")
-        parser.exit(1, f"OpenAI request failed (HTTP {status}). Check the app connection in ChatGPT Settings.\n")
+            parser.exit(1, USAGE_ERROR + "\n")
+        code = error_code(exc.response)
+        if code == "subscription_sharing_user_not_eligible":
+            parser.exit(1, "This account or workspace is ineligible for ChatGPT plan usage.\n")
+        request_id = exc.response.headers.get("x-request-id", "")
+        suffix = f" Request ID {request_id}." if re.fullmatch(r"[\w-]{1,100}", request_id, re.ASCII) else ""
+        parser.exit(1, f"OpenAI request failed (HTTP {status}).{suffix} Check the app connection in ChatGPT Settings.\n")
     except BlockingIOError:
         parser.exit(1, "Another personal ChatGPT command is running.\n")
     except Exception:

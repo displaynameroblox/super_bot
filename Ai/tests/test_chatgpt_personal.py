@@ -25,7 +25,7 @@ def grant(suffix):
 def test_personal_registration_refresh_responses_and_revocation(monkeypatch):
     proof = {}
 
-    def consent(record, nonce, verifier):
+    def consent(record, nonce, verifier, *, consent=False):
         redirect = "http://127.0.0.1:12345/auth/callback"
         query = parse_qs(urlsplit(personal.authorization_url(record, redirect, "state", nonce, verifier)).query)
         assert query["client_id"] == ["dynamic_agent_client"]
