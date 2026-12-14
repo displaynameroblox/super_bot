@@ -159,7 +159,9 @@ class Host:
             fail("forbidden", "Agent is not registered in this Minecraft environment", 403)
         return "/".join((ctx.principal.id, req.environment_id, agent_id, req.world_id, req.player_id))
 
-    def _private_chat_begin(self, ctx, agent_id, req):
+    def _private_chat_begin(self, ctx, agent_id, req, required_principal=None):
+        if required_principal is not None and ctx.principal.id != required_principal:
+            fail("forbidden", "Private Minecraft profile is assigned to a different credential", 403)
         key = self._private_chat_key(ctx, agent_id, req)
         if not ctx.principal.allows("models", req.model):
             fail("forbidden", "Model route is outside administrator grants", 403)

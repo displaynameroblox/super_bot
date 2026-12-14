@@ -79,3 +79,44 @@ def test_edit_delete_and_reimport(tmp_path, monkeypatch):
         assert import_records(conn, fixture, {"conversation"}, approved=True) == 0
         assert not search(conn, "M3")
         assert conn.execute("SELECT body FROM messages WHERE id=?", (message_id,)).fetchone()[0] == ""
+
+
+def test_private_candidate_triage_and_source_deletion(tmp_path):
+    from Ai import memory_candidates as candidates
+
+    data = export_fixture()
+    mapping = data[0]["mapping"]
+    template = mapping["question"]["message"]
+    for index, statement in enumerate((
+        "My laptop has 8 GB RAM.",
+        "My laptop has 8 GB RAM.",
+        "My laptop has 16 GB RAM.",
+        "I prefer concise replies.",
+        "Our project Miso uses SQLite.",
+        "For Miso, we chose local storage.",
+    )):
+        mapping[f"note-{index}"] = {"parent": "question", "message": {
+            **template, "create_time": 200 + index, "content": {"parts": [statement]},
+        }}
+    with closing(open_archive(tmp_path / "archive.sqlite3")) as conn:
+        import_records(conn, data, {"conversation"}, approved=True)
+        assert candidates.extract(conn, 2) == (2, 1)
+        assert candidates.extract(conn, 100) == (5, 5)
+        assert candidates.extract(conn, 100) == (0, 0)
+        notes = candidates.review(conn)
+        old, duplicate, current = notes[:3]
+        assert duplicate["duplicate"] and old["possibly_outdated"] and current["possible_conflict"]
+        assert {note["category"] for note in notes} == {"technical", "communication", "project", "architecture"}
+        assert current["conversation_id"] == "conversation" and current["message_id"] == "note-2"
+        with conn:
+            candidates.decide(conn, old["id"], "reject")
+            candidates.decide(conn, current["id"], "edit", "ICARUS has 16 GB RAM.")
+            candidates.decide(conn, current["id"], "accept")
+        output = tmp_path / "review.json"
+        write_export(conn, output)
+        assert json.loads(output.read_text())["accepted_memories"][0]["text"] == "ICARUS has 16 GB RAM."
+        with conn:
+            conn.execute("UPDATE messages SET deleted=1, body='' WHERE message_id=?", ("note-2",))
+        assert import_records(conn, data, {"conversation"}, approved=True) == 0
+        candidates.extract(conn)
+        assert all(row["message_id"] != "note-2" for row in candidates.review(conn))

@@ -14,12 +14,14 @@ dynamic = ["dependencies"]
 discord = ["discord.py>=2.4,<3"]
 models = ["huggingface_hub>=0.27,<2"]
 pdf = ["pypdf>=5,<7"]
+chatgpt-personal = ["keyring>=25,<26", "PyJWT>=2.10,<3"]
 
 [project.urls]
 Homepage = "https://github.com/displaynameroblox/super_bot"
 
 [project.scripts]
 super-bot-memory = "Ai.portable_memory:main"
+super-bot-chatgpt-personal = "Ai.chatgpt_personal:main"
 super-bot-discord = "Ai.discord_app:main"
 super-bot-server = "Ai.server:start_server"
 super-bot = "Ai.chat_app:main"

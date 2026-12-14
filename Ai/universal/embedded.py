@@ -68,12 +68,21 @@ def attach(gateway, config: Path, data_dir: Path):
         world = os.getenv("SUPER_BOT_SBP_MISO_MINECRAFT_WORLD", "").strip()
         player = os.getenv("SUPER_BOT_SBP_MISO_MINECRAFT_PLAYER", "").strip()
         scope = None
+        principal = None
         if character and world and player:
             world, player = str(UUID(world)), str(UUID(player))
             scope = (f"npc-{world}", f"mc-{world}", world, player)
+            eligible = [p.id for p in principals if p.role == "adapter"
+                        and p.allows("environments", scope[1]) and p.allows("models", "miso")]
+            principal = os.getenv("SUPER_BOT_SBP_MISO_MINECRAFT_PRINCIPAL", "").strip()
+            if not principal and len(eligible) == 1:
+                principal = eligible[0]
+            if principal not in eligible:
+                raise ValueError("Select the adapter principal for private Miso Minecraft access.")
         memory = MinecraftMisoMemory() if scope else None
         runtime = Runtime(
             host, character_instruction=character, miso_minecraft_scope=scope, miso_minecraft_memory=memory,
+            miso_minecraft_principal=principal,
         )
         if existing_provider:
             runtime.register_model("existing", ExistingProvider())

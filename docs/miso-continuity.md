@@ -1,5 +1,7 @@
 # Miso Continuity
 
+See [Alpha 3 Phase 2](miso-alpha3-phase2.md) for the personal OAuth prototype, candidate extraction and security updates. The open-source release decision remains pending.
+
 ## Audit and implementation plan
 
 - `Ai.phone_model` selects phone/local, Gemini, OpenAI API key, OpenRouter, or Groq. The SBP runtime bridges to it and has a separate bounded OpenRouter tool route. Keep those routes intact. Sign in with ChatGPT needs a dedicated local interactive client because the existing provider can receive requests from other users and agents.

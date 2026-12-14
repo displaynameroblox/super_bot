@@ -10,6 +10,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from Ai import memory_candidates
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
@@ -60,7 +62,7 @@ def open_archive(path):
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA secure_delete=ON")
         conn.execute("PRAGMA foreign_keys=ON")
-        conn.executescript(SCHEMA)
+        conn.executescript(SCHEMA + memory_candidates.SCHEMA)
     except BaseException:
         conn.close()
         raise
@@ -160,6 +162,11 @@ def write_export(conn, path):
             ("conversations", "SELECT * FROM conversations ORDER BY id"),
             ("nodes", "SELECT * FROM nodes ORDER BY conversation_id, node_id"),
             ("messages", f"SELECT {COLUMNS} FROM messages WHERE NOT deleted ORDER BY id"),
+            ("accepted_memories", """
+                SELECT c.category, c.text, m.conversation_id, m.message_id, m.created_at
+                FROM memory_candidates c JOIN messages m ON m.id=c.message_row
+                WHERE c.status='accepted' AND NOT m.deleted ORDER BY c.id
+            """),
         ):
             out.write(separator + json.dumps(name) + ": [")
             row_separator = "\n"
@@ -187,6 +194,10 @@ def main():
     for action in ("show", "edit", "delete"):
         commands.add_parser(action).add_argument("id", type=int)
     commands.add_parser("export").add_argument("destination", type=Path)
+    commands.add_parser("extract").add_argument("--batch", type=int, default=100)
+    commands.add_parser("candidates").add_argument("--after", type=int, default=0)
+    for action in ("edit", "accept", "reject"):
+        commands.add_parser(f"candidate-{action}").add_argument("id", type=int)
     args = parser.parse_args()
     try:
         if args.action == "preview":
@@ -197,7 +208,18 @@ def main():
         if args.action == "import" and not args.approve_sensitive:
             raise ValueError("Review selected conversations and explicitly pass --approve-sensitive.")
         with closing(open_archive(args.db)) as conn, conn:
-            if args.action == "import":
+            if args.action == "extract":
+                scanned, added = memory_candidates.extract(conn, args.batch)
+                print(f"Scanned {scanned} messages. Added {added} candidates.")
+            elif args.action == "candidates":
+                for row in memory_candidates.review(conn, args.after):
+                    print(json.dumps(dict(row), ensure_ascii=True))
+            elif args.action.startswith("candidate-"):
+                import sys
+                action = args.action.removeprefix("candidate-")
+                replacement = sys.stdin.read(601) if action == "edit" else ""
+                memory_candidates.decide(conn, args.id, action, replacement)
+            elif args.action == "import":
                 selected = set(args.conversation_ids)
                 print(f"Imported {import_records(conn, read_export(args.source), selected, approved=True)} messages.")
             elif args.action == "search":
