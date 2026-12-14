@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "super-bot"
 version = "3.1.0a1"
 description = "Local-first Super Bot chat server with accounts, encrypted clients and a local web client"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
 
@@ -14,11 +16,14 @@ dynamic = ["dependencies"]
 discord = ["discord.py>=2.4,<3"]
 models = ["huggingface_hub>=0.27,<2"]
 pdf = ["pypdf>=5,<7"]
+chatgpt-personal = ["keyring>=25,<26", "PyJWT>=2.10,<3"]
 
 [project.urls]
 Homepage = "https://github.com/displaynameroblox/super_bot"
 
 [project.scripts]
+super-bot-memory = "Ai.portable_memory:main"
+super-bot-chatgpt-personal = "Ai.chatgpt_personal:main"
 super-bot-discord = "Ai.discord_app:main"
 super-bot-server = "Ai.server:start_server"
 super-bot = "Ai.chat_app:main"
