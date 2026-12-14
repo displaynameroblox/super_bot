@@ -2,7 +2,7 @@
 
 ## Security review
 
-- TUI private-memory excerpts previously shared the system message with configuration. They now enter as reference data in a user-role message preceding the current request. Account-bound sessions reject peer login, and memory still requires the matching authenticated account.
+- TUI private-memory excerpts previously shared the system message with configuration. They now enter as reference data in a user-role message preceding the current request. Account-bound sessions reject peer login, and memory still requires the matching authenticated account. Private chat event delivery rechecks account authorization so a socket with a revoked login cannot receive later replies.
 - Generic SBP tasks and non-Miso private chats previously had a path to the private persona loader through the agent name. The configured persona now loads only in the designated Miso Minecraft route after authorization. The route binds the adapter principal as well as the world, player and agent IDs. Keep that credential private. A process holding the authorized adapter secret can still impersonate the player at this trust boundary.
 - Linked Discord memory uses the existing DM and sender-identity checks. The tests drive TUI, Discord and Minecraft with a synthetic raw archive and a separate reviewed note, and check model inputs and rejected ownership claims.
 - Archive SQL binds the conversation and message IDs, review IDs and search expression as parameters. Search builds FTS expressions from quoted tokens. Archive deletions retain an ID tombstone, and source deletion clears derived candidates in the same transaction. Old SQLite pages, exports and backups may retain data.

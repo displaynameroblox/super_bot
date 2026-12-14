@@ -247,8 +247,19 @@ class SessionEventManager:
         if not connections:
             self.connections.pop(session_id, None)
 
+    def _can_receive(self, session_id: int, websocket: WebSocket) -> bool:
+        if session_id not in session_owners:
+            return True
+        token_id = self.participant_ids.get(session_id, {}).get(websocket)
+        if authorized_participant_session(token_id) == session_id:
+            return True
+        self.disconnect(session_id, websocket)
+        return False
+
     async def broadcast(self, session_id: int, event: dict[str, str]) -> None:
         for websocket in tuple(self.connections.get(session_id, ())):
+            if not self._can_receive(session_id, websocket):
+                continue
             try:
                 await websocket.send_json(event)
             except (WebSocketDisconnect, OSError, RuntimeError):
@@ -262,7 +273,7 @@ class SessionEventManager:
     ) -> None:
         participant_ids = self.participant_ids.get(session_id, {})
         for websocket in tuple(self.connections.get(session_id, ())):
-            if participant_ids.get(websocket) not in recipients:
+            if participant_ids.get(websocket) not in recipients or not self._can_receive(session_id, websocket):
                 continue
             try:
                 await websocket.send_json(event)
@@ -601,7 +612,10 @@ def access_token_id(authorization: str | None) -> bytes | None:
 
 
 def authorized_session_id(authorization: str | None) -> int | None:
-    token_id = access_token_id(authorization)
+    return authorized_participant_session(access_token_id(authorization))
+
+
+def authorized_participant_session(token_id: bytes | None) -> int | None:
     if token_id is None:
         return None
     expires_at = session_token_expiry.get(token_id)
@@ -609,13 +623,16 @@ def authorized_session_id(authorization: str | None) -> int | None:
         session_tokens.pop(token_id, None)
         session_token_expiry.pop(token_id, None)
         return None
-    parent = session_account_tokens.get(token_id)
-    if parent is not None and (account_service is None or account_service.authenticate(parent) is None):
-        session_tokens.pop(token_id, None)
-        session_token_expiry.pop(token_id, None)
-        session_account_tokens.pop(token_id, None)
-        return None
     session_id = session_tokens.get(token_id)
+    parent = session_account_tokens.get(token_id)
+    owner = session_owners.get(session_id) if session_id is not None else None
+    if parent is not None or owner is not None:
+        account = account_service.authenticate(parent) if account_service and parent else None
+        if account is None or (owner is not None and account.id != owner):
+            session_tokens.pop(token_id, None)
+            session_token_expiry.pop(token_id, None)
+            session_account_tokens.pop(token_id, None)
+            return None
     if session_id is not None:
         session_activity[session_id] = time.monotonic()
     return session_id

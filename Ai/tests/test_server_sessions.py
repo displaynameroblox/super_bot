@@ -175,6 +175,28 @@ class SessionServerTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertFalse(database.exists(), "The server must never retain training exchanges")
 
+    async def test_private_broadcast_rechecks_revoked_account_credentials(self) -> None:
+        from types import SimpleNamespace
+
+        manager = server.SessionEventManager()
+        active, revoked = FakeWebSocket(), FakeWebSocket()
+        with (
+            patch.object(server, "session_owners", {47: 10}),
+            patch.object(server, "session_tokens", {b"active": 47, b"revoked": 47}),
+            patch.object(server, "session_token_expiry", {}),
+            patch.object(server, "session_account_tokens", {b"active": "live", b"revoked": "old"}),
+            patch.object(server, "session_activity", {}),
+            patch.object(server, "account_service", SimpleNamespace(
+                authenticate=lambda token: SimpleNamespace(id=10) if token == "live" else None,
+            )),
+        ):
+            await manager.connect(47, b"active", active)
+            await manager.connect(47, b"revoked", revoked)
+            await manager.broadcast(47, {"reply": "private note"})
+        self.assertEqual(active.events, [{"reply": "private note"}])
+        self.assertEqual(revoked.events, [])
+        self.assertNotIn(revoked, manager.connections[47])
+
     async def test_progress_is_visible_to_creator_and_opted_in_sender_only(self) -> None:
         creator = await self._create_session()
         sender = server.login(server.LoginRequest(session_ID=creator.session_ID))
